@@ -7,17 +7,16 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 
 public final class NexusBaseFinderClient implements ClientModInitializer {
@@ -29,6 +28,9 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
     private static boolean highlightPlayers = false;
     private static boolean highlightBases = false;
     private static int tickCounter;
+    private static int scanCursor;
+    private static final List<Long> SCAN_CHUNKS = new ArrayList<>();
+    private static final Set<Long> SCANNED_CHUNKS = new HashSet<>();
     private static final List<Detection> DETECTIONS = new ArrayList<>();
 
     @Override
@@ -46,55 +48,29 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
             }
             while (basesKey.consumeClick()) {
                 highlightBases = !highlightBases;
-                if (highlightBases) scanLoadedArea(client);
+                if (highlightBases) beginLoadedChunkScan(client);
                 send(client, Component.literal("Base block highlights " + (highlightBases ? "ON" : "OFF")
                         + (highlightBases ? " — " + DETECTIONS.size() + " markers found" : "")));
             }
 
             if (highlightPlayers) updatePlayerGlow(client);
-            if (highlightBases && client.level != null && client.player != null && ++tickCounter >= 40) {
-                tickCounter = 0;
-                scanLoadedArea(client);
+            if (highlightBases && client.level != null && client.player != null) {
+                tickCounter++;
+                // Scan a small number of already-loaded chunks per tick so the
+                // client never requests chunks and the scan can cover full height.
+                if (tickCounter % 4 == 0) scanNextLoadedChunks(client, 1);
+                if (tickCounter % 200 == 0) refreshChunkQueue(client);
             }
             if (client.level == null) {
                 DETECTIONS.clear();
+                SCAN_CHUNKS.clear();
+                SCANNED_CHUNKS.clear();
+                scanCursor = 0;
                 tickCounter = 0;
             }
         });
 
-        // Outline detected base blocks with particles placed along the 12 edges
-        // of each block's actual collision/selection shape. This creates a visible
-        // wireframe box instead of the old line leading from the player to the block.
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (!highlightBases || client.level == null || client.player == null) return;
-            if (client.player.tickCount % 3 != 0) return;
-            int shown = 0;
-            for (Detection detection : DETECTIONS) {
-                if (shown++ >= 18) break;
-                BlockState state = client.level.getBlockState(detection.pos);
-                AABB local = state.getShape(client.level, detection.pos).bounds();
-                if (local.getXsize() < 0.05 || local.getYsize() < 0.05 || local.getZsize() < 0.05) {
-                    local = new AABB(0.04, 0.04, 0.04, 0.96, 0.96, 0.96);
-                }
-                AABB box = local.move(detection.pos.getX(), detection.pos.getY(), detection.pos.getZ()).inflate(0.025);
-                Vec3[] c = new Vec3[] {
-                    new Vec3(box.minX, box.minY, box.minZ), new Vec3(box.maxX, box.minY, box.minZ),
-                    new Vec3(box.maxX, box.minY, box.maxZ), new Vec3(box.minX, box.minY, box.maxZ),
-                    new Vec3(box.minX, box.maxY, box.minZ), new Vec3(box.maxX, box.maxY, box.minZ),
-                    new Vec3(box.maxX, box.maxY, box.maxZ), new Vec3(box.minX, box.maxY, box.maxZ)
-                };
-                int[][] edges = {{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
-                for (int[] edge : edges) {
-                    Vec3 a = c[edge[0]], b = c[edge[1]];
-                    for (int i = 0; i <= 4; i++) {
-                        double t = i / 4.0;
-                        Vec3 p = a.lerp(b, t);
-                        client.level.addParticle(ParticleTypes.SOUL_FIRE_FLAME,
-                                p.x, p.y, p.z, 0.0, 0.0, 0.0);
-                    }
-                }
-            }
-        });
+
     }
 
     private static void send(Minecraft client, Component message) {
@@ -102,36 +78,78 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         client.player.sendSystemMessage(message);
     }
 
-    private static void scanLoadedArea(Minecraft client) {
+    private static void beginLoadedChunkScan(Minecraft client) {
+        DETECTIONS.clear();
+        SCANNED_CHUNKS.clear();
+        SCAN_CHUNKS.clear();
+        scanCursor = 0;
+        refreshChunkQueue(client);
+    }
+
+    private static void refreshChunkQueue(Minecraft client) {
+        if (client.level == null || client.player == null) return;
+        int pcx = client.player.blockPosition().getX() >> 4;
+        int pcz = client.player.blockPosition().getZ() >> 4;
+        int radius = Math.max(2, client.options.renderDistance().get());
+        List<Long> next = new ArrayList<>();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                int x = pcx + dx;
+                int z = pcz + dz;
+                long key = chunkKey(x, z);
+                if (!SCANNED_CHUNKS.contains(key)) next.add(key);
+            }
+        }
+        next.sort(Comparator.comparingLong(key -> {
+            int x = (int)(key >> 32);
+            int z = (int)key;
+            long dx = x - pcx, dz = z - pcz;
+            return dx * dx + dz * dz;
+        }));
+        SCAN_CHUNKS.clear();
+        SCAN_CHUNKS.addAll(next);
+        scanCursor = 0;
+    }
+
+    private static void scanNextLoadedChunks(Minecraft client, int budget) {
+        if (client.level == null || client.player == null) return;
+        int checked = 0;
+        while (scanCursor < SCAN_CHUNKS.size() && checked < budget) {
+            long key = SCAN_CHUNKS.get(scanCursor++);
+            int chunkX = (int)(key >> 32);
+            int chunkZ = (int)key;
+            scanChunkIfLoaded(client, chunkX, chunkZ);
+            checked++;
+        }
+    }
+
+    private static void scanChunkIfLoaded(Minecraft client, int chunkX, int chunkZ) {
         var level = client.level;
-        var player = client.player;
-        if (level == null || player == null) return;
-
-        int cx = player.blockPosition().getX();
-        int cy = player.blockPosition().getY();
-        int cz = player.blockPosition().getZ();
-        List<Detection> found = new ArrayList<>();
-
-        for (int x = cx - 32; x <= cx + 32; x++) {
-            for (int z = cz - 32; z <= cz + 32; z++) {
-                for (int y = Math.max(level.getMinY(), cy - 24);
-                     y <= Math.min(level.getMaxY() - 1, cy + 24); y++) {
+        if (level == null || client.player == null) return;
+        int baseX = chunkX << 4;
+        int baseZ = chunkZ << 4;
+        int probeY = Math.max(level.getMinY(), Math.min(level.getMaxY() - 1,
+                client.player.blockPosition().getY()));
+        // hasChunkAt checks availability without asking the client to load a chunk.
+        if (!level.hasChunkAt(new BlockPos(baseX + 8, probeY, baseZ + 8))) return;
+        long key = chunkKey(chunkX, chunkZ);
+        if (!SCANNED_CHUNKS.add(key)) return;
+        for (int x = baseX; x < baseX + 16; x++) {
+            for (int z = baseZ; z < baseZ + 16; z++) {
+                for (int y = level.getMinY(); y < level.getMaxY(); y++) {
                     BlockPos pos = new BlockPos(x, y, z);
-                    if (!level.hasChunkAt(pos)) continue;
                     BlockState state = level.getBlockState(pos);
                     String name = targetName(state);
-                    if (name != null) {
-                        found.add(new Detection(pos.immutable(), name));
-                        if (found.size() >= 500) break;
-                    }
+                    if (name != null) DETECTIONS.add(new Detection(pos.immutable(), name));
                 }
-                if (found.size() >= 500) break;
             }
-            if (found.size() >= 500) break;
         }
-        DETECTIONS.clear();
-        DETECTIONS.addAll(found);
-        DETECTIONS.sort(Comparator.comparingDouble(d -> d.pos.distToCenterSqr(player.position())));
+        DETECTIONS.sort(Comparator.comparingDouble(d ->
+                d.pos.distToCenterSqr(client.player.position())));
+    }
+
+    private static long chunkKey(int x, int z) {
+        return ((long)x << 32) | (z & 0xffffffffL);
     }
 
     private static String targetName(BlockState state) {
