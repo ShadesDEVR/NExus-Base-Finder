@@ -33,6 +33,9 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
     private static final List<Long> SCAN_CHUNKS = new ArrayList<>();
     private static final Set<Long> SCANNED_CHUNKS = new HashSet<>();
     private static final List<Detection> DETECTIONS = new ArrayList<>();
+    private static int clusterCacheTick = Integer.MIN_VALUE;
+    private static Detection cachedStrongest;
+    private static List<Detection> cachedOtherClusters = List.of();
 
     @Override
     public void onInitializeClient() {
@@ -67,6 +70,9 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
             }
             if (client.level == null) {
                 DETECTIONS.clear();
+                cachedStrongest = null;
+                cachedOtherClusters = List.of();
+                clusterCacheTick = Integer.MIN_VALUE;
                 SCAN_CHUNKS.clear();
                 SCANNED_CHUNKS.clear();
                 scanCursor = 0;
@@ -116,7 +122,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         lines.add("TARGET: " + nearest.kind);
         lines.add("XYZ: " + nearest.pos.getX() + "  " + nearest.pos.getY() + "  " + nearest.pos.getZ());
         lines.add("DISTANCE: " + Math.round(distance) + " blocks  |  DIRECTION: " + direction);
-        List<Detection> otherClusters = otherClusterTargets(nearest, 2);
+        List<Detection> otherClusters = cachedOtherClusters;
         for (int i = 0; i < otherClusters.size(); i++) {
             Detection other = otherClusters.get(i);
             lines.add("OTHER BASE " + (i + 1) + ": " + other.kind + " @ "
@@ -127,6 +133,8 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
     }
 
     private static Detection strongestClusterTarget(Minecraft client) {
+        int now = client.player.tickCount;
+        if (cachedStrongest != null && now - clusterCacheTick < 20) return cachedStrongest;
         Detection best = DETECTIONS.get(0);
         int bestScore = -1;
         double bestDistance = Double.MAX_VALUE;
@@ -139,10 +147,13 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
                 bestDistance = distance;
             }
         }
+        cachedStrongest = best;
+        clusterCacheTick = now;
+        cachedOtherClusters = calculateOtherClusterTargets(best, 2);
         return best;
     }
 
-    private static List<Detection> otherClusterTargets(Detection strongest, int limit) {
+    private static List<Detection> calculateOtherClusterTargets(Detection strongest, int limit) {
         List<Detection> ranked = new ArrayList<>(DETECTIONS);
         ranked.sort((a, b) -> Integer.compare(clusterScore(b, 24), clusterScore(a, 24)));
         List<Detection> selected = new ArrayList<>();
@@ -197,6 +208,9 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
 
     private static void beginLoadedChunkScan(Minecraft client) {
         DETECTIONS.clear();
+        cachedStrongest = null;
+        cachedOtherClusters = List.of();
+        clusterCacheTick = Integer.MIN_VALUE;
         SCANNED_CHUNKS.clear();
         SCAN_CHUNKS.clear();
         scanCursor = 0;
