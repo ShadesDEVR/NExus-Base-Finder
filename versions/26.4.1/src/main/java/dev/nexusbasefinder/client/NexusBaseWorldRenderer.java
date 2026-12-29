@@ -1,10 +1,10 @@
 package dev.nexusbasefinder.client;
 
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.systems.CommandEncoder;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -19,8 +19,11 @@ import org.joml.Vector4f;
 import org.lwjgl.system.MemoryUtil;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MappableRingBuffer;
-import net.minecraft.client.renderer.RenderPipelines;
+import com.mojang.blaze3d.buffers.MappableRingBuffer;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines.DebugPrimitiveParameters;
+import net.minecraft.client.renderer.pipeline.variant.DebugPrimitiveRenderPipelineVariant;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
@@ -30,12 +33,8 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelTranslucentRenderC
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 
 public final class NexusBaseWorldRenderer {
-    private static final RenderPipeline THROUGH_WALLS = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
-                    .withLocation(Identifier.fromNamespaceAndPath("nexusbasefinder", "pipeline/base_markers"))
-                    .withDepthStencilState(java.util.Optional.empty())
-                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.TRIANGLES)
-                    .build());
+    private static final RenderPipeline THROUGH_WALLS = RenderPipelines.debugPrimitive(
+            new DebugPrimitiveParameters(DebugPrimitiveRenderPipelineVariant.QUADS, null));
     private static final ByteBufferBuilder ALLOCATOR = new ByteBufferBuilder(RenderType.SMALL_BUFFER_SIZE);
     private static final Vector4f COLOR_MODULATOR = new Vector4f(1f, 1f, 1f, 1f);
     private static final Vector3f MODEL_OFFSET = new Vector3f();
@@ -54,7 +53,7 @@ public final class NexusBaseWorldRenderer {
         if (client.level == null || client.player == null) return;
 
         ByteBufferBuilder allocator = ALLOCATOR;
-        BufferBuilder buffer = new BufferBuilder(allocator, VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
+        BufferBuilder buffer = new BufferBuilder(allocator, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR);
         Vec3 camera = context.levelState().cameraRenderState.pos;
         PoseStack matrices = context.poseStack();
         matrices.pushPose();
@@ -125,8 +124,6 @@ public final class NexusBaseWorldRenderer {
                              float r,float g,float bl,float a) {
         b.addVertex(m,ax,ay,az).setColor(r,g,bl,a);
         b.addVertex(m,bx,by,bz).setColor(r,g,bl,a);
-        b.addVertex(m,cx,cy,cz).setColor(r,g,bl,a);
-        b.addVertex(m,ax,ay,az).setColor(r,g,bl,a);
         b.addVertex(m,cx,cy,cz).setColor(r,g,bl,a);
         b.addVertex(m,dx,dy,dz).setColor(r,g,bl,a);
     }
