@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Player;
@@ -33,11 +34,12 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
     private static long activeScanChunk = Long.MIN_VALUE;
     private static long lastPlayerChunk = Long.MIN_VALUE;
     private static int activeBlockCursor;
-    private static final int BLOCKS_PER_TICK = 1024;
-    private static final int MAX_DETECTIONS = 5000;
+    private static final int BLOCKS_PER_TICK = 16384;
+    private static final int MAX_DETECTIONS = 10000;
     private static final List<Long> SCAN_CHUNKS = new ArrayList<>();
     private static final Set<Long> SCANNED_CHUNKS = new HashSet<>();
     private static final List<Detection> DETECTIONS = new ArrayList<>();
+    private static final Set<BlockPos> DISMISSED_BLOCKS = new HashSet<>();
     private static int clusterCacheTick = Integer.MIN_VALUE;
     private static Detection cachedStrongest;
     private static List<Detection> cachedOtherClusters = List.of();
@@ -65,6 +67,17 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
                         + (highlightBases ? " — " + DETECTIONS.size() + " markers found" : "")));
             }
 
+            // Dismiss only the block under the crosshair on a left-click.
+            if (highlightBases && client.options.keyAttack.consumeClick()
+                    && client.hitResult instanceof BlockHitResult hit) {
+                BlockPos clicked = hit.getBlockPos().immutable();
+                DISMISSED_BLOCKS.add(clicked);
+                DETECTIONS.removeIf(d -> d.pos.equals(clicked));
+                cachedStrongest = null;
+                cachedOtherClusters = List.of();
+                clusterCacheTick = Integer.MIN_VALUE;
+            }
+
             if (highlightPlayers) updatePlayerGlow(client);
             if (highlightBases && client.level != null && client.player != null) {
                 tickCounter++;
@@ -88,6 +101,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
             }
             if (client.level == null) {
                 DETECTIONS.clear();
+                DISMISSED_BLOCKS.clear();
                 cachedStrongest = null;
                 cachedOtherClusters = List.of();
                 clusterCacheTick = Integer.MIN_VALUE;
@@ -226,6 +240,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
 
     private static void beginLoadedChunkScan(Minecraft client) {
         DETECTIONS.clear();
+        DISMISSED_BLOCKS.clear();
         cachedStrongest = null;
         cachedOtherClusters = List.of();
         clusterCacheTick = Integer.MIN_VALUE;
@@ -241,7 +256,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         if (client.level == null || client.player == null) return;
         int pcx = client.player.blockPosition().getX() >> 4;
         int pcz = client.player.blockPosition().getZ() >> 4;
-        int radius = Math.max(2, client.options.renderDistance().get()); // Cover the loaded view distance.
+        int radius = Math.max(2, Math.min(8, client.options.renderDistance().get())); // Bound the queue to loaded view distance.
         List<Long> next = new ArrayList<>();
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
@@ -278,7 +293,9 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         if (client.level == null || DETECTIONS.isEmpty()) return;
         boolean changed = DETECTIONS.removeIf(d -> {
             if (!client.level.hasChunkAt(d.pos)) return false;
-            return targetName(client.level.getBlockState(d.pos)) == null;
+            boolean noLongerTarget = targetName(client.level.getBlockState(d.pos)) == null;
+            if (noLongerTarget) DISMISSED_BLOCKS.remove(d.pos);
+            return noLongerTarget;
         });
         if (changed) {
             cachedStrongest = null;
@@ -329,7 +346,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
                 BlockPos pos = new BlockPos(baseX + localX, y, baseZ + localZ);
                 BlockState state = level.getBlockState(pos);
                 String name = targetName(state);
-                if (name != null && DETECTIONS.size() < MAX_DETECTIONS) {
+                if (name != null && !DISMISSED_BLOCKS.contains(pos) && DETECTIONS.size() < MAX_DETECTIONS) {
                     DETECTIONS.add(new Detection(pos.immutable(), name));
                 }
             }
@@ -382,7 +399,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
     static List<BlockPos> renderTargets() {
         List<BlockPos> positions = new ArrayList<>();
         for (Detection detection : DETECTIONS) {
-            if (positions.size() >= 64) break;
+            if (positions.size() >= 512) break;
             positions.add(detection.pos);
         }
         return positions;
