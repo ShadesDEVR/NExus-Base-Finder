@@ -4,15 +4,19 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,53 +26,69 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
     private static final KeyMapping.Category CATEGORY =
             KeyMapping.Category.register(Identifier.fromNamespaceAndPath("nexusbasefinder", "main"));
 
-    private static KeyMapping openPanelKey;
-    private static KeyMapping scanKey;
     private static KeyMapping playersKey;
-
-    private static boolean scanning = true;
-    private static boolean highlightPlayers = true;
+    private static KeyMapping basesKey;
+    private static boolean highlightPlayers = false;
+    private static boolean highlightBases = false;
     private static int tickCounter;
     private static final List<Detection> DETECTIONS = new ArrayList<>();
 
     @Override
     public void onInitializeClient() {
-        openPanelKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.nexusbasefinder.open_panel", InputConstants.Type.KEYSYM, InputConstants.KEY_R, CATEGORY));
-        scanKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.nexusbasefinder.toggle_scan", InputConstants.Type.KEYSYM, InputConstants.KEY_V, CATEGORY));
-        playersKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.nexusbasefinder.toggle_players", InputConstants.Type.KEYSYM, InputConstants.KEY_B, CATEGORY));
+        playersKey = KeyBindingHelper.registerKeyMapping(new KeyMapping(
+                "key.nexusbasefinder.toggle_players", InputConstants.Type.KEYSYM, InputConstants.KEY_R, CATEGORY));
+        basesKey = KeyBindingHelper.registerKeyMapping(new KeyMapping(
+                "key.nexusbasefinder.toggle_bases", InputConstants.Type.KEYSYM, InputConstants.KEY_B, CATEGORY));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (openPanelKey.consumeClick()) {
-                if (client.player != null) {
-                    client.player.displayClientMessage(Component.literal(
-                            "NEXUS SCANNER  |  " + (scanning ? "SCANNING" : "PAUSED")
-                                    + "  |  " + DETECTIONS.size() + " detections"), false);
-                    for (Detection d : DETECTIONS.stream().limit(12).toList()) {
-                        client.player.displayClientMessage(Component.literal(
-                                d.name + "  [" + d.pos.getX() + ", " + d.pos.getY() + ", " + d.pos.getZ() + "]"), false);
-                    }
-                }
-            }
-            while (scanKey.consumeClick()) {
-                scanning = !scanning;
-                if (client.player != null) client.player.displayClientMessage(
-                        Component.literal("Nexus scanning " + (scanning ? "enabled" : "paused")), true);
-            }
             while (playersKey.consumeClick()) {
                 highlightPlayers = !highlightPlayers;
                 updatePlayerGlow(client);
-                if (client.player != null) client.player.displayClientMessage(
-                        Component.literal("Player highlighting " + (highlightPlayers ? "enabled" : "disabled")), true);
+                send(client, Component.literal("Player highlighting " + (highlightPlayers ? "ON" : "OFF")));
+            }
+            while (basesKey.consumeClick()) {
+                highlightBases = !highlightBases;
+                if (highlightBases) scanLoadedArea(client);
+                send(client, Component.literal("Base block highlights " + (highlightBases ? "ON" : "OFF")
+                        + (highlightBases ? " — " + DETECTIONS.size() + " markers found" : "")));
             }
 
-            if (scanning && client.level != null && client.player != null && ++tickCounter >= 40) {
+            if (highlightPlayers) updatePlayerGlow(client);
+            if (highlightBases && client.level != null && client.player != null && ++tickCounter >= 40) {
                 tickCounter = 0;
                 scanLoadedArea(client);
             }
+            if (client.level == null) {
+                DETECTIONS.clear();
+                tickCounter = 0;
+            }
         });
+
+        WorldRenderEvents.BEFORE_DEBUG_RENDER.register(context -> {
+            if (!highlightBases || DETECTIONS.isEmpty() || context.consumers() == null) return;
+            Minecraft client = Minecraft.getInstance();
+            if (client.player == null || client.level == null) return;
+            Vec3 camera = client.gameRenderer.getMainCamera().position();
+            var matrices = context.matrices();
+            matrices.pushPose();
+            matrices.translate(-camera.x, -camera.y, -camera.z);
+            var lines = context.consumers().getBuffer(RenderType.lines());
+            int rendered = 0;
+            for (Detection detection : DETECTIONS) {
+                if (rendered++ >= 180) break;
+                AABB box = new AABB(detection.pos).inflate(0.002);
+                float red = detection.kind.equals("Bed") ? 0.2f : 1.0f;
+                float green = detection.kind.equals("Bed") ? 0.8f : 0.55f;
+                float blue = detection.kind.equals("Bed") ? 1.0f : 0.1f;
+                LevelRenderer.renderLineBox(matrices, lines, box, red, green, blue, 0.95f);
+            }
+            matrices.popPose();
+        });
+    }
+
+    private static void send(Minecraft client, Component message) {
+        if (client.player == null) return;
+        client.player.displayClientMessage(message, true);
     }
 
     private static void scanLoadedArea(Minecraft client) {
@@ -79,14 +99,12 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         int cx = player.blockPosition().getX();
         int cy = player.blockPosition().getY();
         int cz = player.blockPosition().getZ();
-        int horizontal = 32;
-        int vertical = 24;
         List<Detection> found = new ArrayList<>();
 
-        for (int x = cx - horizontal; x <= cx + horizontal; x++) {
-            for (int z = cz - horizontal; z <= cz + horizontal; z++) {
-                for (int y = Math.max(level.getMinY(), cy - vertical);
-                     y <= Math.min(level.getMaxY() - 1, cy + vertical); y++) {
+        for (int x = cx - 32; x <= cx + 32; x++) {
+            for (int z = cz - 32; z <= cz + 32; z++) {
+                for (int y = Math.max(level.getMinY(), cy - 24);
+                     y <= Math.min(level.getMaxY() - 1, cy + 24); y++) {
                     BlockPos pos = new BlockPos(x, y, z);
                     if (!level.hasChunkAt(pos)) continue;
                     BlockState state = level.getBlockState(pos);
@@ -100,7 +118,6 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
             }
             if (found.size() >= 500) break;
         }
-
         DETECTIONS.clear();
         DETECTIONS.addAll(found);
         DETECTIONS.sort(Comparator.comparingDouble(d -> d.pos.distToCenterSqr(player.position())));
@@ -109,7 +126,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
     private static String targetName(BlockState state) {
         if (state.is(Blocks.CHEST) || state.is(Blocks.TRAPPED_CHEST)) return "Chest";
         if (state.is(Blocks.ENDER_CHEST)) return "Ender Chest";
-        if (state.is(Blocks.WHITE_BED) || state.is(Blocks.RED_BED) || state.getBlock() instanceof net.minecraft.world.level.block.BedBlock) return "Bed";
+        if (state.getBlock() instanceof net.minecraft.world.level.block.BedBlock) return "Bed";
         if (state.is(Blocks.BARREL)) return "Barrel";
         if (state.is(Blocks.CRAFTING_TABLE)) return "Crafting Table";
         if (state.is(Blocks.SHULKER_BOX)) return "Shulker Box";
@@ -126,5 +143,5 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         }
     }
 
-    private record Detection(BlockPos pos, String name) {}
+    private record Detection(BlockPos pos, String kind) {}
 }
