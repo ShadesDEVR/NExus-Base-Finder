@@ -62,7 +62,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
                 tickCounter++;
                 // Scan a small number of already-loaded chunks per tick so the
                 // client never requests chunks and the scan can cover full height.
-                if (tickCounter % 4 == 0) scanNextLoadedChunks(client, 1);
+                if (tickCounter % 4 == 0) scanNextLoadedChunks(client, 4);
                 if (tickCounter % 200 == 0) refreshChunkQueue(client);
             }
             if (client.level == null) {
@@ -116,6 +116,13 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         lines.add("TARGET: " + nearest.kind);
         lines.add("XYZ: " + nearest.pos.getX() + "  " + nearest.pos.getY() + "  " + nearest.pos.getZ());
         lines.add("DISTANCE: " + Math.round(distance) + " blocks  |  DIRECTION: " + direction);
+        List<Detection> otherClusters = otherClusterTargets(nearest, 2);
+        for (int i = 0; i < otherClusters.size(); i++) {
+            Detection other = otherClusters.get(i);
+            lines.add("OTHER BASE " + (i + 1) + ": " + other.kind + " @ "
+                    + other.pos.getX() + ", " + other.pos.getY() + ", " + other.pos.getZ()
+                    + "  SCORE " + clusterScore(other, 24));
+        }
         return lines;
     }
 
@@ -133,6 +140,30 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
             }
         }
         return best;
+    }
+
+    private static List<Detection> otherClusterTargets(Detection strongest, int limit) {
+        List<Detection> ranked = new ArrayList<>(DETECTIONS);
+        ranked.sort((a, b) -> Integer.compare(clusterScore(b, 24), clusterScore(a, 24)));
+        List<Detection> selected = new ArrayList<>();
+        selected.add(strongest);
+        List<Detection> result = new ArrayList<>();
+        for (Detection candidate : ranked) {
+            if (candidate == strongest) continue;
+            boolean separated = true;
+            for (Detection chosen : selected) {
+                if (candidate.pos.distToCenterSqr(chosen.pos.getCenter()) < 24.0 * 24.0) {
+                    separated = false;
+                    break;
+                }
+            }
+            if (separated) {
+                result.add(candidate);
+                selected.add(candidate);
+                if (result.size() >= limit) break;
+            }
+        }
+        return result;
     }
 
     private static int clusterScore(Detection center, int radius) {
@@ -244,9 +275,19 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         if (state.getBlock() instanceof net.minecraft.world.level.block.BedBlock) return "Bed";
         if (state.is(Blocks.BARREL)) return "Barrel";
         if (state.is(Blocks.CRAFTING_TABLE)) return "Crafting Table";
-        if (state.is(Blocks.SHULKER_BOX)) return "Shulker Box";
+        if (state.getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock) return "Shulker Box";
+        if (state.getBlock() instanceof net.minecraft.world.level.block.SignBlock) return "Sign";
         if (state.is(Blocks.FURNACE)) return "Furnace";
         if (state.is(Blocks.SMOKER)) return "Smoker";
+        if (state.is(Blocks.BLAST_FURNACE)) return "Blast Furnace";
+        if (state.is(Blocks.HOPPER)) return "Hopper";
+        if (state.is(Blocks.DISPENSER) || state.is(Blocks.DROPPER)) return "Dispenser";
+        if (state.is(Blocks.BREWING_STAND)) return "Brewing Stand";
+        if (state.is(Blocks.LECTERN)) return "Lectern";
+        if (state.is(Blocks.COMPOSTER)) return "Composter";
+        if (state.is(Blocks.ENCHANTING_TABLE)) return "Enchanting Table";
+        if (state.is(Blocks.LOOM) || state.is(Blocks.CARTOGRAPHY_TABLE)
+                || state.is(Blocks.SMITHING_TABLE) || state.is(Blocks.STONECUTTER)) return "Workstation";
         if (state.is(Blocks.ANVIL) || state.is(Blocks.CHIPPED_ANVIL) || state.is(Blocks.DAMAGED_ANVIL)) return "Anvil";
         return null;
     }
