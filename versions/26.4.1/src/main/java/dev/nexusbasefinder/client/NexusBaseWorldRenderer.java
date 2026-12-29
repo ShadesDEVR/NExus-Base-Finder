@@ -109,7 +109,7 @@ public final class NexusBaseWorldRenderer {
         GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(
                 RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
         RenderPass pass = context.renderPass();
-        pass.setPipeline(THROUGH_WALLS);
+        pass.setPipeline(RenderSystem.getCompiledPipeline(THROUGH_WALLS, pass.activeSubpass()));
         RenderSystem.bindDefaultUniforms(pass);
         pass.setUniform("DynamicTransforms", transforms);
         pass.setVertexBuffer(0, vertexBuffer.currentBuffer().slice(0, size));
