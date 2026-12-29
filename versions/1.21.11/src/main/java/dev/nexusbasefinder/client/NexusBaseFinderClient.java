@@ -62,28 +62,37 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
             }
         });
 
-        // Draw lightweight client-side particle tracers instead of depending on
-        // version-specific world-render internals. This works across both target versions.
+        // Outline detected base blocks with particles placed along the 12 edges
+        // of each block's actual collision/selection shape. This creates a visible
+        // wireframe box instead of the old line leading from the player to the block.
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (!highlightBases || client.level == null || client.player == null) return;
-            if (client.player.tickCount % 6 != 0) return;
-            Vec3 eye = client.player.getEyePosition();
+            if (client.player.tickCount % 3 != 0) return;
             int shown = 0;
             for (Detection detection : DETECTIONS) {
-                if (shown++ >= 16) break;
-                Vec3 target = Vec3.atCenterOf(detection.pos);
-                Vec3 delta = target.subtract(eye);
-                double distance = delta.length();
-                int steps = Math.min(18, Math.max(2, (int) (distance / 3.0)));
-                for (int i = 1; i <= steps; i++) {
-                    double t = (double) i / steps;
-                    Vec3 point = eye.add(delta.scale(t));
-                    client.level.addParticle(
-                            detection.kind.equals("Bed") ? ParticleTypes.SOUL_FIRE_FLAME : ParticleTypes.END_ROD,
-                            point.x, point.y, point.z, 0.0, 0.0, 0.0);
+                if (shown++ >= 18) break;
+                BlockState state = client.level.getBlockState(detection.pos);
+                AABB local = state.getShape(client.level, detection.pos).bounds();
+                if (local.getXsize() < 0.05 || local.getYsize() < 0.05 || local.getZsize() < 0.05) {
+                    local = new AABB(0.04, 0.04, 0.04, 0.96, 0.96, 0.96);
                 }
-                client.level.addParticle(ParticleTypes.END_ROD,
-                        target.x, target.y + 0.4, target.z, 0.0, 0.02, 0.0);
+                AABB box = local.move(detection.pos.getX(), detection.pos.getY(), detection.pos.getZ()).inflate(0.025);
+                Vec3[] c = new Vec3[] {
+                    new Vec3(box.minX, box.minY, box.minZ), new Vec3(box.maxX, box.minY, box.minZ),
+                    new Vec3(box.maxX, box.minY, box.maxZ), new Vec3(box.minX, box.minY, box.maxZ),
+                    new Vec3(box.minX, box.maxY, box.minZ), new Vec3(box.maxX, box.maxY, box.minZ),
+                    new Vec3(box.maxX, box.maxY, box.maxZ), new Vec3(box.minX, box.maxY, box.maxZ)
+                };
+                int[][] edges = {{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
+                for (int[] edge : edges) {
+                    Vec3 a = c[edge[0]], b = c[edge[1]];
+                    for (int i = 0; i <= 4; i++) {
+                        double t = i / 4.0;
+                        Vec3 p = a.lerp(b, t);
+                        client.level.addParticle(ParticleTypes.SOUL_FIRE_FLAME,
+                                p.x, p.y, p.z, 0.0, 0.0, 0.0);
+                    }
+                }
             }
         });
     }
