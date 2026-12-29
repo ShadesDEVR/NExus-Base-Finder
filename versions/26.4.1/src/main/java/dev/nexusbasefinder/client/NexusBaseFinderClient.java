@@ -32,8 +32,8 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
     private static int scanCursor;
     private static long activeScanChunk = Long.MIN_VALUE;
     private static int activeBlockCursor;
-    private static final int BLOCKS_PER_TICK = 1024;
-    private static final int MAX_DETECTIONS = 1500;
+    private static final int BLOCKS_PER_TICK = 256;
+    private static final int MAX_DETECTIONS = 500;
     private static final List<Long> SCAN_CHUNKS = new ArrayList<>();
     private static final Set<Long> SCANNED_CHUNKS = new HashSet<>();
     private static final List<Detection> DETECTIONS = new ArrayList<>();
@@ -227,7 +227,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         if (client.level == null || client.player == null) return;
         int pcx = client.player.blockPosition().getX() >> 4;
         int pcz = client.player.blockPosition().getZ() >> 4;
-        int radius = 2; // 5x5 chunks: nearby only, independent of render distance.
+        int radius = 1; // 3x3 chunks: conservative scan area to reduce client load.
         List<Long> next = new ArrayList<>();
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
@@ -346,7 +346,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
     static List<BlockPos> renderTargets() {
         List<BlockPos> positions = new ArrayList<>();
         for (Detection detection : DETECTIONS) {
-            if (positions.size() >= 350) break;
+            if (positions.size() >= 64) break;
             positions.add(detection.pos);
         }
         return positions;
