@@ -49,7 +49,8 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
                 "key.nexusbasefinder.toggle_bases", InputConstants.Type.KEYBOARD, InputConstants.KEY_B, CATEGORY));
 
         registerRadarHud();
-        NexusBaseWorldRenderer.register();
+        // Temporarily disabled on 26.4.1: isolate crashes in the custom RenderPearl/Vulkan world renderer.
+        // Radar scanning and HUD remain enabled; block boxes and beacon beam are paused for this safe build.
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (playersKey.consumeClick()) {
