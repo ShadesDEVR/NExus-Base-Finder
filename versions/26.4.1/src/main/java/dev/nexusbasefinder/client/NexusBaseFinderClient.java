@@ -152,7 +152,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
             if (candidate == strongest) continue;
             boolean separated = true;
             for (Detection chosen : selected) {
-                if (candidate.pos.distToCenterSqr(chosen.pos.getCenter()) < 24.0 * 24.0) {
+                if (candidate.pos.distToCenterSqr(new net.minecraft.world.phys.Vec3(chosen.pos.getX() + 0.5, chosen.pos.getY() + 0.5, chosen.pos.getZ() + 0.5)) < 24.0 * 24.0) {
                     separated = false;
                     break;
                 }
