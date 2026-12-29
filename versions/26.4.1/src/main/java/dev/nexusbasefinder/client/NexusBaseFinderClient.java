@@ -42,24 +42,24 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openPanelKey.consumeClick()) {
                 if (client.player != null) {
-                    client.gui.getChat().addMessage(Component.literal(
+                    client.player.sendSystemMessage(Component.literal(
                             "NEXUS SCANNER  |  " + (scanning ? "SCANNING" : "PAUSED")
                                     + "  |  " + DETECTIONS.size() + " detections"));
                     for (Detection d : DETECTIONS.stream().limit(12).toList()) {
-                        client.gui.getChat().addMessage(Component.literal(
+                        client.player.sendSystemMessage(Component.literal(
                                 d.name + "  [" + d.pos.getX() + ", " + d.pos.getY() + ", " + d.pos.getZ() + "]"));
                     }
                 }
             }
             while (scanKey.consumeClick()) {
                 scanning = !scanning;
-                if (client.player != null) client.gui.getChat().addMessage(
+                if (client.player != null) client.player.sendSystemMessage(
                         Component.literal("Nexus scanning " + (scanning ? "enabled" : "paused")));
             }
             while (playersKey.consumeClick()) {
                 highlightPlayers = !highlightPlayers;
                 updatePlayerGlow(client);
-                if (client.player != null) client.gui.getChat().addMessage(
+                if (client.player != null) client.player.sendSystemMessage(
                         Component.literal("Player highlighting " + (highlightPlayers ? "enabled" : "disabled")));
             }
 
