@@ -94,8 +94,7 @@ public final class NexusBaseWorldRenderer {
         MeshData mesh;
         try { mesh = buffer.buildOrThrow(); } catch (IllegalStateException empty) { return; }
         MeshData.DrawState draw = mesh.drawState();
-        VertexFormat format = draw.format();
-        int size = draw.vertexCount() * format.getVertexSize();
+        int size = draw.vertexCount() * DefaultVertexFormat.POSITION_COLOR.getVertexSize();
         if (vertexBuffer == null || vertexBuffer.size() < size) {
             if (vertexBuffer != null) vertexBuffer.close();
             vertexBuffer = new MappableRingBuffer(() -> "Nexus Base Finder markers",
