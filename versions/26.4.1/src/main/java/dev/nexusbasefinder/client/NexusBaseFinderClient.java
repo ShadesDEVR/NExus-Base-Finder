@@ -97,7 +97,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
             lines.add("No suspicious blocks found yet");
             return lines;
         }
-        Detection nearest = DETECTIONS.get(0);
+        Detection nearest = strongestClusterTarget(client);
         double dx = nearest.pos.getX() + 0.5 - client.player.getX();
         double dz = nearest.pos.getZ() + 0.5 - client.player.getZ();
         double distance = Math.sqrt(dx * dx + dz * dz
@@ -111,11 +111,42 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
             if (bx * bx + by * by + bz * bz <= 24 * 24) nearby++;
         }
         lines.add("NEXUS BASE RADAR  |  " + DETECTIONS.size() + " markers");
-        lines.add("STRONGEST NEARBY CLUSTER: " + nearby + " blocks");
+        lines.add("STRONGEST BASE CLUSTER: " + nearby + " markers  |  SCORE: " + clusterScore(nearest, 24));
         lines.add("TARGET: " + nearest.kind);
         lines.add("XYZ: " + nearest.pos.getX() + "  " + nearest.pos.getY() + "  " + nearest.pos.getZ());
         lines.add("DISTANCE: " + Math.round(distance) + " blocks  |  DIRECTION: " + direction);
         return lines;
+    }
+
+    private static Detection strongestClusterTarget(Minecraft client) {
+        Detection best = DETECTIONS.get(0);
+        int bestScore = -1;
+        double bestDistance = Double.MAX_VALUE;
+        for (Detection candidate : DETECTIONS) {
+            int score = clusterScore(candidate, 24);
+            double distance = candidate.pos.distToCenterSqr(client.player.position());
+            if (score > bestScore || (score == bestScore && distance < bestDistance)) {
+                best = candidate;
+                bestScore = score;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
+    private static int clusterScore(Detection center, int radius) {
+        int score = 0;
+        int radiusSq = radius * radius;
+        for (Detection detection : DETECTIONS) {
+            double dx = detection.pos.getX() - center.pos.getX();
+            double dy = detection.pos.getY() - center.pos.getY();
+            double dz = detection.pos.getZ() - center.pos.getZ();
+            if (dx * dx + dy * dy + dz * dz <= radiusSq) {
+                score += detection.kind.equals("Chest") || detection.kind.equals("Barrel")
+                        || detection.kind.equals("Shulker Box") ? 2 : 1;
+            }
+        }
+        return score;
     }
 
     private static String direction(double dx, double dz) {
