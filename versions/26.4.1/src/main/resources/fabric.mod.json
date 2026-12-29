@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "nexusbasefinder",
+  "version": "${version}",
+  "name": "Nexus Base Finder",
+  "description": "Loaded-area block scanner and player highlighting for private-world challenges.",
+  "authors": ["Nexus"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.nexusbasefinder.client.NexusBaseFinderClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.0",
+    "minecraft": "26.4.1",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
