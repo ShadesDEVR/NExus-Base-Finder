@@ -42,25 +42,25 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openPanelKey.consumeClick()) {
                 if (client.player != null) {
-                    client.player.displayClientMessage(Component.literal(
+                    client.gui.getChat().addMessage(Component.literal(
                             "NEXUS SCANNER  |  " + (scanning ? "SCANNING" : "PAUSED")
-                                    + "  |  " + DETECTIONS.size() + " detections"), false);
+                                    + "  |  " + DETECTIONS.size() + " detections"));
                     for (Detection d : DETECTIONS.stream().limit(12).toList()) {
-                        client.player.displayClientMessage(Component.literal(
-                                d.name + "  [" + d.pos.getX() + ", " + d.pos.getY() + ", " + d.pos.getZ() + "]"), false);
+                        client.gui.getChat().addMessage(Component.literal(
+                                d.name + "  [" + d.pos.getX() + ", " + d.pos.getY() + ", " + d.pos.getZ() + "]"));
                     }
                 }
             }
             while (scanKey.consumeClick()) {
                 scanning = !scanning;
-                if (client.player != null) client.player.displayClientMessage(
-                        Component.literal("Nexus scanning " + (scanning ? "enabled" : "paused")), true);
+                if (client.player != null) client.gui.getChat().addMessage(
+                        Component.literal("Nexus scanning " + (scanning ? "enabled" : "paused")));
             }
             while (playersKey.consumeClick()) {
                 highlightPlayers = !highlightPlayers;
                 updatePlayerGlow(client);
-                if (client.player != null) client.player.displayClientMessage(
-                        Component.literal("Player highlighting " + (highlightPlayers ? "enabled" : "disabled")), true);
+                if (client.player != null) client.gui.getChat().addMessage(
+                        Component.literal("Player highlighting " + (highlightPlayers ? "enabled" : "disabled")));
             }
 
             if (scanning && client.level != null && client.player != null && ++tickCounter >= 40) {
