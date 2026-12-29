@@ -4,12 +4,10 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Player;
@@ -64,25 +62,29 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
             }
         });
 
-        WorldRenderEvents.BEFORE_DEBUG_RENDER.register(context -> {
-            if (!highlightBases || DETECTIONS.isEmpty() || context.consumers() == null) return;
-            Minecraft client = Minecraft.getInstance();
-            if (client.player == null || client.level == null) return;
-            Vec3 camera = client.gameRenderer.getMainCamera().position();
-            var matrices = context.matrices();
-            matrices.pushPose();
-            matrices.translate(-camera.x, -camera.y, -camera.z);
-            var lines = context.consumers().getBuffer(RenderType.lines());
-            int rendered = 0;
+        // Draw lightweight client-side particle tracers instead of depending on
+        // version-specific world-render internals. This works across both target versions.
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (!highlightBases || client.level == null || client.player == null) return;
+            if (client.player.tickCount % 6 != 0) return;
+            Vec3 eye = client.player.getEyePosition();
+            int shown = 0;
             for (Detection detection : DETECTIONS) {
-                if (rendered++ >= 180) break;
-                AABB box = new AABB(detection.pos).inflate(0.002);
-                float red = detection.kind.equals("Bed") ? 0.2f : 1.0f;
-                float green = detection.kind.equals("Bed") ? 0.8f : 0.55f;
-                float blue = detection.kind.equals("Bed") ? 1.0f : 0.1f;
-                LevelRenderer.renderLineBox(matrices, lines, box, red, green, blue, 0.95f);
+                if (shown++ >= 16) break;
+                Vec3 target = Vec3.atCenterOf(detection.pos);
+                Vec3 delta = target.subtract(eye);
+                double distance = delta.length();
+                int steps = Math.min(18, Math.max(2, (int) (distance / 3.0)));
+                for (int i = 1; i <= steps; i++) {
+                    double t = (double) i / steps;
+                    Vec3 point = eye.add(delta.scale(t));
+                    client.level.addParticle(
+                            detection.kind.equals("Bed") ? ParticleTypes.SOUL_FIRE_FLAME : ParticleTypes.END_ROD,
+                            point.x, point.y, point.z, 0.0, 0.0, 0.0);
+                }
+                client.level.addParticle(ParticleTypes.END_ROD,
+                        target.x, target.y + 0.4, target.z, 0.0, 0.02, 0.0);
             }
-            matrices.popPose();
         });
     }
 
