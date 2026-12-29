@@ -19,7 +19,7 @@ import org.joml.Vector4f;
 import org.lwjgl.system.MemoryUtil;
 
 import net.minecraft.client.Minecraft;
-import com.mojang.blaze3d.buffers.MappableRingBuffer;
+import net.minecraft.client.renderer.MappableRingBuffer;
 import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.client.renderer.pipeline.RenderPipelines.DebugPrimitiveParameters;
 import net.minecraft.client.renderer.pipeline.variant.DebugPrimitiveRenderPipelineVariant;
@@ -55,7 +55,7 @@ public final class NexusBaseWorldRenderer {
         ByteBufferBuilder allocator = ALLOCATOR;
         BufferBuilder buffer = new BufferBuilder(allocator, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR);
         Vec3 camera = context.levelState().cameraRenderState.pos;
-        PoseStack matrices = context.poseStack();
+        PoseStack matrices = new PoseStack();
         matrices.pushPose();
         matrices.translate(-camera.x, -camera.y, -camera.z);
         Matrix4fc pose = matrices.last().pose();
@@ -101,12 +101,9 @@ public final class NexusBaseWorldRenderer {
                     GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_MAP_WRITE, size);
         }
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-        try (GpuBuffer.MappedView mapped = encoder.mapBuffer(
-                vertexBuffer.currentBuffer().slice(0, mesh.vertexBuffer().remaining()), false, true)) {
-            MemoryUtil.memCopy(mesh.vertexBuffer(), mapped.data());
-        }
+        encoder.writeToBuffer(vertexBuffer.currentBuffer().slice(0, size), mesh.vertexBuffer());
         GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(
-                RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
+                RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
         RenderPass pass = context.renderPass();
         pass.setPipeline(RenderSystem.getCompiledPipeline(THROUGH_WALLS, pass.activeSubpass()));
         RenderSystem.bindDefaultUniforms(pass);
