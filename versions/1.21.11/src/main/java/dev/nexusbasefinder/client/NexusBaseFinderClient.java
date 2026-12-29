@@ -3,6 +3,7 @@ package dev.nexusbasefinder.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -40,6 +41,8 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         basesKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
                 "key.nexusbasefinder.toggle_bases", InputConstants.Type.KEYSYM, InputConstants.KEY_B, CATEGORY));
 
+        registerRadarHud();
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (playersKey.consumeClick()) {
                 highlightPlayers = !highlightPlayers;
@@ -71,6 +74,56 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         });
 
 
+    }
+
+ 
+    private static void registerRadarHud() {
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("nexusbasefinder", "radar_hud"), (graphics, deltaTracker) -> {
+            Minecraft client = Minecraft.getInstance();
+            if (!highlightBases || client.player == null || client.level == null) return;
+            int y = 12;
+            for (String line : radarLines(client)) {
+                graphics.drawString(client.font, Component.literal(line), 10, y, 0xFFFFFFFF);
+                y += 12;
+            }
+        });
+    }
+
+    private static List<String> radarLines(Minecraft client) {
+        List<String> lines = new ArrayList<>();
+        if (DETECTIONS.isEmpty()) {
+            lines.add("NEXUS RADAR  |  Scanning loaded chunks...");
+            lines.add("No suspicious blocks found yet");
+            return lines;
+        }
+        Detection nearest = DETECTIONS.get(0);
+        double dx = nearest.pos.getX() + 0.5 - client.player.getX();
+        double dz = nearest.pos.getZ() + 0.5 - client.player.getZ();
+        double distance = Math.sqrt(dx * dx + dz * dz
+                + Math.pow(nearest.pos.getY() + 0.5 - client.player.getY(), 2));
+        String direction = direction(dx, dz);
+        int nearby = 0;
+        for (Detection detection : DETECTIONS) {
+            double bx = detection.pos.getX() - nearest.pos.getX();
+            double by = detection.pos.getY() - nearest.pos.getY();
+            double bz = detection.pos.getZ() - nearest.pos.getZ();
+            if (bx * bx + by * by + bz * bz <= 24 * 24) nearby++;
+        }
+        lines.add("NEXUS BASE RADAR  |  " + DETECTIONS.size() + " markers");
+        lines.add("STRONGEST NEARBY CLUSTER: " + nearby + " blocks");
+        lines.add("TARGET: " + nearest.kind);
+        lines.add("XYZ: " + nearest.pos.getX() + "  " + nearest.pos.getY() + "  " + nearest.pos.getZ());
+        lines.add("DISTANCE: " + Math.round(distance) + " blocks  |  DIRECTION: " + direction);
+        return lines;
+    }
+
+    private static String direction(double dx, double dz) {
+        String horizontal = dx > 2 ? "E" : dx < -2 ? "W" : "";
+        String vertical = dz > 2 ? "S" : dz < -2 ? "N" : "";
+        if (horizontal.isEmpty() && vertical.isEmpty()) return "HERE";
+        if (horizontal.isEmpty()) return vertical;
+        if (vertical.isEmpty()) return horizontal;
+        return vertical + horizontal;
     }
 
     private static void send(Minecraft client, Component message) {
