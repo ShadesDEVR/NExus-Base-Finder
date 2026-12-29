@@ -30,6 +30,10 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
     private static boolean highlightBases = false;
     private static int tickCounter;
     private static int scanCursor;
+    private static long activeScanChunk = Long.MIN_VALUE;
+    private static int activeBlockCursor;
+    private static final int BLOCKS_PER_TICK = 4096;
+    private static final int MAX_DETECTIONS = 1500;
     private static final List<Long> SCAN_CHUNKS = new ArrayList<>();
     private static final Set<Long> SCANNED_CHUNKS = new HashSet<>();
     private static final List<Detection> DETECTIONS = new ArrayList<>();
@@ -65,7 +69,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
                 tickCounter++;
                 // Scan a small number of already-loaded chunks per tick so the
                 // client never requests chunks and the scan can cover full height.
-                if (tickCounter % 4 == 0) scanNextLoadedChunks(client, 4);
+                scanNextLoadedChunks(client, BLOCKS_PER_TICK);
                 if (tickCounter % 200 == 0) refreshChunkQueue(client);
             }
             if (client.level == null) {
@@ -213,6 +217,8 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         SCANNED_CHUNKS.clear();
         SCAN_CHUNKS.clear();
         scanCursor = 0;
+        activeScanChunk = Long.MIN_VALUE;
+        activeBlockCursor = 0;
         refreshChunkQueue(client);
     }
 
@@ -241,41 +247,61 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         scanCursor = 0;
     }
 
-    private static void scanNextLoadedChunks(Minecraft client, int budget) {
+    private static void scanNextLoadedChunks(Minecraft client, int blockBudget) {
         if (client.level == null || client.player == null) return;
-        int checked = 0;
-        while (scanCursor < SCAN_CHUNKS.size() && checked < budget) {
-            long key = SCAN_CHUNKS.get(scanCursor++);
+        int remaining = blockBudget;
+        while (remaining > 0 && scanCursor < SCAN_CHUNKS.size()) {
+            long key = SCAN_CHUNKS.get(scanCursor);
             int chunkX = (int)(key >> 32);
             int chunkZ = (int)key;
-            scanChunkIfLoaded(client, chunkX, chunkZ);
-            checked++;
-        }
-    }
-
-    private static void scanChunkIfLoaded(Minecraft client, int chunkX, int chunkZ) {
-        var level = client.level;
-        if (level == null || client.player == null) return;
-        int baseX = chunkX << 4;
-        int baseZ = chunkZ << 4;
-        int probeY = Math.max(level.getMinY(), Math.min(level.getMaxY() - 1,
-                client.player.blockPosition().getY()));
-        // hasChunkAt checks availability without asking the client to load a chunk.
-        if (!level.hasChunkAt(new BlockPos(baseX + 8, probeY, baseZ + 8))) return;
-        long key = chunkKey(chunkX, chunkZ);
-        if (!SCANNED_CHUNKS.add(key)) return;
-        for (int x = baseX; x < baseX + 16; x++) {
-            for (int z = baseZ; z < baseZ + 16; z++) {
-                for (int y = level.getMinY(); y < level.getMaxY(); y++) {
-                    BlockPos pos = new BlockPos(x, y, z);
-                    BlockState state = level.getBlockState(pos);
-                    String name = targetName(state);
-                    if (name != null) DETECTIONS.add(new Detection(pos.immutable(), name));
+            var level = client.level;
+            int minY = level.getMinY();
+            int height = level.getMaxY() - minY;
+            if (height <= 0) {
+                SCANNED_CHUNKS.add(key);
+                scanCursor++;
+                activeScanChunk = Long.MIN_VALUE;
+                activeBlockCursor = 0;
+                continue;
+            }
+            int probeY = Math.max(minY, Math.min(level.getMaxY() - 1,
+                    client.player.blockPosition().getY()));
+            if (!level.hasChunkAt(new BlockPos((chunkX << 4) + 8, probeY, (chunkZ << 4) + 8))) {
+                scanCursor++;
+                activeScanChunk = Long.MIN_VALUE;
+                activeBlockCursor = 0;
+                continue;
+            }
+            if (activeScanChunk != key) {
+                activeScanChunk = key;
+                activeBlockCursor = 0;
+            }
+            int totalBlocks = 256 * height;
+            int slice = Math.min(remaining, totalBlocks - activeBlockCursor);
+            int baseX = chunkX << 4;
+            int baseZ = chunkZ << 4;
+            for (int i = 0; i < slice; i++) {
+                int index = activeBlockCursor++;
+                int localX = index / (16 * height);
+                int remainder = index % (16 * height);
+                int localZ = remainder / height;
+                int y = minY + (remainder % height);
+                BlockPos pos = new BlockPos(baseX + localX, y, baseZ + localZ);
+                BlockState state = level.getBlockState(pos);
+                String name = targetName(state);
+                if (name != null && DETECTIONS.size() < MAX_DETECTIONS) {
+                    DETECTIONS.add(new Detection(pos.immutable(), name));
                 }
             }
+            remaining -= slice;
+            if (activeBlockCursor >= totalBlocks) {
+                SCANNED_CHUNKS.add(key);
+                scanCursor++;
+                activeScanChunk = Long.MIN_VALUE;
+                activeBlockCursor = 0;
+                // Do not sort the entire detection list after every chunk.
+            }
         }
-        DETECTIONS.sort(Comparator.comparingDouble(d ->
-                d.pos.distToCenterSqr(client.player.position())));
     }
 
     private static long chunkKey(int x, int z) {
