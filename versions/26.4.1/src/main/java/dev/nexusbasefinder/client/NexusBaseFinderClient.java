@@ -31,9 +31,10 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
     private static int tickCounter;
     private static int scanCursor;
     private static long activeScanChunk = Long.MIN_VALUE;
+    private static long lastPlayerChunk = Long.MIN_VALUE;
     private static int activeBlockCursor;
-    private static final int BLOCKS_PER_TICK = 256;
-    private static final int MAX_DETECTIONS = 500;
+    private static final int BLOCKS_PER_TICK = 1024;
+    private static final int MAX_DETECTIONS = 5000;
     private static final List<Long> SCAN_CHUNKS = new ArrayList<>();
     private static final Set<Long> SCANNED_CHUNKS = new HashSet<>();
     private static final List<Detection> DETECTIONS = new ArrayList<>();
@@ -67,10 +68,23 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
             if (highlightPlayers) updatePlayerGlow(client);
             if (highlightBases && client.level != null && client.player != null) {
                 tickCounter++;
-                // Scan a small number of already-loaded chunks per tick so the
-                // client never requests chunks and the scan can cover full height.
+                long playerChunk = chunkKey(client.player.blockPosition().getX() >> 4,
+                        client.player.blockPosition().getZ() >> 4);
+                if (playerChunk != lastPlayerChunk) {
+                    // Re-entering a chunk forces a fresh full-height scan of that chunk.
+                    if (lastPlayerChunk != Long.MIN_VALUE) {
+                        SCANNED_CHUNKS.remove(playerChunk);
+                        removeChunkDetections(playerChunk);
+                    }
+                    lastPlayerChunk = playerChunk;
+                    refreshChunkQueue(client);
+                } else if (tickCounter % 40 == 0) {
+                    refreshChunkQueue(client);
+                }
+                // Prune broken/replaced blocks immediately; keep all other markers.
+                removeChangedDetections(client);
+                // Scan only chunks that are already loaded; never request/generate chunks.
                 scanNextLoadedChunks(client, BLOCKS_PER_TICK);
-                if (tickCounter % 40 == 0) refreshChunkQueue(client);
             }
             if (client.level == null) {
                 DETECTIONS.clear();
@@ -81,6 +95,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
                 SCANNED_CHUNKS.clear();
                 scanCursor = 0;
                 tickCounter = 0;
+                lastPlayerChunk = Long.MIN_VALUE;
             }
         });
 
@@ -227,7 +242,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         if (client.level == null || client.player == null) return;
         int pcx = client.player.blockPosition().getX() >> 4;
         int pcz = client.player.blockPosition().getZ() >> 4;
-        int radius = 1; // 3x3 chunks: conservative scan area to reduce client load.
+        int radius = Math.max(2, client.options.renderDistance().get()); // Cover the loaded view distance.
         List<Long> next = new ArrayList<>();
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
@@ -249,6 +264,28 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         SCAN_CHUNKS.clear();
         SCAN_CHUNKS.addAll(next);
         scanCursor = 0;
+    }
+
+    private static void removeChunkDetections(long key) {
+        int chunkX = (int)(key >> 32);
+        int chunkZ = (int)key;
+        DETECTIONS.removeIf(d -> (d.pos.getX() >> 4) == chunkX && (d.pos.getZ() >> 4) == chunkZ);
+        cachedStrongest = null;
+        cachedOtherClusters = List.of();
+        clusterCacheTick = Integer.MIN_VALUE;
+    }
+
+    private static void removeChangedDetections(Minecraft client) {
+        if (client.level == null || DETECTIONS.isEmpty()) return;
+        boolean changed = DETECTIONS.removeIf(d -> {
+            if (!client.level.hasChunkAt(d.pos)) return false;
+            return targetName(client.level.getBlockState(d.pos)) == null;
+        });
+        if (changed) {
+            cachedStrongest = null;
+            cachedOtherClusters = List.of();
+            clusterCacheTick = Integer.MIN_VALUE;
+        }
     }
 
     private static void scanNextLoadedChunks(Minecraft client, int blockBudget) {
