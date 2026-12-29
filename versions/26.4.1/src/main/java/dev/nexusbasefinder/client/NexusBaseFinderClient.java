@@ -32,7 +32,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
     private static int scanCursor;
     private static long activeScanChunk = Long.MIN_VALUE;
     private static int activeBlockCursor;
-    private static final int BLOCKS_PER_TICK = 4096;
+    private static final int BLOCKS_PER_TICK = 1024;
     private static final int MAX_DETECTIONS = 1500;
     private static final List<Long> SCAN_CHUNKS = new ArrayList<>();
     private static final Set<Long> SCANNED_CHUNKS = new HashSet<>();
@@ -70,7 +70,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
                 // Scan a small number of already-loaded chunks per tick so the
                 // client never requests chunks and the scan can cover full height.
                 scanNextLoadedChunks(client, BLOCKS_PER_TICK);
-                if (tickCounter % 200 == 0) refreshChunkQueue(client);
+                if (tickCounter % 40 == 0) refreshChunkQueue(client);
             }
             if (client.level == null) {
                 DETECTIONS.clear();
@@ -227,7 +227,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         if (client.level == null || client.player == null) return;
         int pcx = client.player.blockPosition().getX() >> 4;
         int pcz = client.player.blockPosition().getZ() >> 4;
-        int radius = Math.max(2, client.options.renderDistance().get());
+        int radius = 2; // 5x5 chunks: nearby only, independent of render distance.
         List<Long> next = new ArrayList<>();
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
@@ -243,6 +243,9 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
             long dx = x - pcx, dz = z - pcz;
             return dx * dx + dz * dz;
         }));
+        if (activeScanChunk != Long.MIN_VALUE && next.remove(activeScanChunk)) {
+            next.add(0, activeScanChunk);
+        }
         SCAN_CHUNKS.clear();
         SCAN_CHUNKS.addAll(next);
         scanCursor = 0;
