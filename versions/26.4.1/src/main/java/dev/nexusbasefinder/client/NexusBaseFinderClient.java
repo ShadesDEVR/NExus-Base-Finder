@@ -42,6 +42,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
                 "key.nexusbasefinder.toggle_bases", InputConstants.Type.KEYBOARD, InputConstants.KEY_B, CATEGORY));
 
         registerRadarHud();
+        NexusBaseWorldRenderer.register();
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (playersKey.consumeClick()) {
@@ -255,6 +256,20 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         for (Player player : client.level.players()) {
             if (player != client.player) player.setGlowingTag(highlightPlayers);
         }
+    }
+
+    static boolean isBaseHighlighting() { return highlightBases; }
+    static List<BlockPos> renderTargets() {
+        List<BlockPos> positions = new ArrayList<>();
+        for (Detection detection : DETECTIONS) {
+            if (positions.size() >= 350) break;
+            positions.add(detection.pos);
+        }
+        return positions;
+    }
+    static BlockPos radarTarget() {
+        if (DETECTIONS.isEmpty() || Minecraft.getInstance().player == null) return null;
+        return strongestClusterTarget(Minecraft.getInstance()).pos;
     }
 
     private record Detection(BlockPos pos, String kind) {}
