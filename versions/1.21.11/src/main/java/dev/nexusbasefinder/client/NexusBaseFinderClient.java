@@ -102,7 +102,7 @@ public final class NexusBaseFinderClient implements ClientModInitializer {
         }
         next.sort(Comparator.comparingLong(key -> {
             int x = (int)(key >> 32);
-            int z = (int)key;
+            int z = (int)(long)key;
             long dx = x - pcx, dz = z - pcz;
             return dx * dx + dz * dz;
         }));
